@@ -19,8 +19,8 @@ if ($base -notmatch '^https://') { throw 'Install source requires HTTPS.' }
 # ENANA_RELEASE_PUBKEY_FILE overrides the key for tests only; a normal install never sets it.
 $ReleasePublicKeyPem = @'
 -----BEGIN PUBLIC KEY-----
-MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4dmCCdutTP+gEoaT413bGYJWib/0
-olPxbogWv3Z5lftak+4Mndh9O5PWbWzDR3QyArxxFc0NQzqOBR8o20HsJQ==
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEqgWTMetjaHKxc+yiwoO3xEX/h4bS
+6XiA0kQsdzNyBPpr/ilc58tTA9Auc8lSCtW+/Uh5pkQ/ZMjJHN5ZbIQvMA==
 -----END PUBLIC KEY-----
 '@
 function Get-ReleasePublicKeyPem {

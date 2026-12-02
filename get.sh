@@ -23,8 +23,8 @@ GH_BASE=${ENANA_GH_BASE:-https://github.com}      # 测试时指向本机模拟�
 # 发布清单的签名公钥 (发布私钥只在发布者手里, 见 tools/sign-release.sh; 与云端内容签名的密钥是分开的)。
 # 测试时可以用 ENANA_RELEASE_PUBKEY_FILE 指向测试公钥; 正常安装不要设置它。
 RELEASE_PUBKEY_PEM='-----BEGIN PUBLIC KEY-----
-MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE4dmCCdutTP+gEoaT413bGYJWib/0
-olPxbogWv3Z5lftak+4Mndh9O5PWbWzDR3QyArxxFc0NQzqOBR8o20HsJQ==
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEqgWTMetjaHKxc+yiwoO3xEX/h4bS
+6XiA0kQsdzNyBPpr/ilc58tTA9Auc8lSCtW+/Uh5pkQ/ZMjJHN5ZbIQvMA==
 -----END PUBLIC KEY-----'
 HOME_DIR=${ENANA_HOME:-$HOME/.enana}
 YES=0; UPGRADE=0; FORCE=0; LANG_OPT=''; ALLOW_DOWNGRADE=0
