@@ -1,5 +1,17 @@
 # Changelog / 更新日志
 
+## 2.3.29 (2026-12-03)
+
+### 中文
+- **官方发布签名密钥已更换:** 上一把发布私钥丢失, 所以从这一版起, 官方安装包的版本清单改由一把新的 ECDSA P-256 公钥验签。`get.sh`、Windows 安装器 `get.ps1` 和 `data/release-pub.pem` 里内置的都是这把新公钥。云端内容签名用的是另一把密钥, 没有更换。
+- **2.3.27 及更早版本不能用 `enana self-update` 升到这一版:** 那条路径用的是已经装在电脑里的安装器, 里面还是旧公钥, 验不过新的版本清单。请重新执行官方安装命令, 才会下载到内置新公钥的安装器。macOS: `curl -fsSL https://install.enana.cc | bash`。Windows (64 位 PowerShell): `irm https://install.enana.cc/get.ps1 | iex`。
+- **包含准备作为 2.3.28 的 Windows 辅助服务超时修复:** 轻量模式 (系统代理) 下添加或部署服务器, 或把应用从「直连」改成「自动线路」, 不再提示「辅助服务响应超时」。这些操作改为后台任务; 仍然超时时, 在终端运行 `enana restart`。详见 2.3.28 的说明。这一版是第一份带新发布公钥的官方安装包, macOS 与 Windows 一起发布。
+
+### English
+- **The official release signing key was rotated:** the previous release private key was lost, so from this version the official package manifest is verified with a new ECDSA P-256 public key. `get.sh`, the Windows installer `get.ps1`, and `data/release-pub.pem` all embed that new public key. The separate key that signs cloud content is unchanged.
+- **2.3.27 and earlier cannot reach this version with `enana self-update`:** that path uses the installer already on the computer, which still has the old public key and cannot verify the new manifest. Run the official install command again so you fetch the installer that embeds the new public key. macOS: `curl -fsSL https://install.enana.cc | bash`. Windows (64-bit PowerShell): `irm https://install.enana.cc/get.ps1 | iex`.
+- **Includes the Windows helper timeout fix prepared as 2.3.28:** in Lightweight mode (system proxy), adding or deploying a server, or switching an app from Direct to Automatic, no longer shows "the helper service timed out". Those actions return a background job; if it still times out, run `enana restart` in a terminal. See the 2.3.28 notes. This is the first official installer published with the new release public key, and macOS and Windows ship together.
+
 ## 2.3.28 (2026-12-03)
 
 ### 中文
