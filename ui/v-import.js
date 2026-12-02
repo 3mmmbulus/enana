@@ -582,7 +582,7 @@
           g = groups[gi]; base = gi / groups.length * 100; span = 100 / groups.length;
           card.set({ pct: base, msg: t('imp.msg.writingGroup', { label: groupLabel(g) }) });
           if (g.sub && g.url) await TP.helper('POST', '/api/sub/save', { q: { name: g.sub, save: save }, body: g.url });
-          res = await TP.helper('POST', '/api/servers/import', { q: { sub: g.sub, mode: g.mode, save: save }, body: TPImporter.toJSONL(g.servers, g.sub) });
+          res = await TP.helper('POST', '/api/servers/import', { q: { sub: g.sub, mode: g.mode, save: save }, body: TPImporter.toJSONL(g.servers, g.sub), timeout: 60000 });
           total.added += +res.added || 0; total.removed += +res.removed || 0;
           if (res.changed == null && res.unchanged == null) total.changed += +res.replaced || 0;      // 旧的辅助服务只有 replaced (= 有变化 + 未变)
           else { total.changed += +res.changed || 0; total.unchanged += +res.unchanged || 0; }

@@ -59,19 +59,29 @@ app_regex_json() { # 应用名 -> JSON 字符串内容: (?i)/名称\\.app/  (点
 }
 
 # 由 overrides.tsv 生成各个规则集文件 (原地覆盖写, 让 sing-box 的文件监视生效; 内容没变就不写)
+# 浏览器名单只起一次 awk (目录里类别正好是「浏览器」的名字) 再逐个看路径。以前每个已安装应用再起一次 awk,
+# Windows 上一次改策略就会为几十个应用各 fork 一次 Git Bash, 和请求超时叠在一起。
 ovr_sync() {
-  local T bset f body name path
+  local T bset f body name path conf
   mkdir -p "$H/rules"; rules_layout_migrate; T=$(mktemp -d); touch "$H/overrides.tsv"
   bset="|$(awk -F'|' '$2=="bin" {printf "%s|", $1}' "$H/custom-apps.tsv" 2>/dev/null)"        # 自定义的命令行工具 (按可执行文件名匹配, 不是 .app 路径)
   [ "${ENANA_PLATFORM:-darwin}" != windows ] || bset='|'
   if [ "${ENANA_PLATFORM:-darwin}" = windows ]; then windows_node regex-map "$H" > "$T/regexes" || { rm -rf "$T"; return 1; }; fi
   ovr_pins > "$T.pins"
   : > "$T.browsers"
-  while IFS=$'\t' read -r name path; do
-    if app_is_browser "$path" || awk -F'|' -v n="$name" '$1==n && $3=="浏览器" {found=1} END {exit !found}' "$(content_file apps.conf)"; then
-      printf '%s\n' "$name" >> "$T.browsers"
+  conf=$(content_file apps.conf)
+  if [ -s "$H/.apps.now" ]; then
+    if [ -f "$conf" ]; then
+      LC_ALL=C awk -F'|' -v now="$H/.apps.now" '
+        BEGIN { while ((getline line < now) > 0) { split(line, a, "\t"); if (a[1] != "") want[a[1]] = 1 } close(now) }
+        $3 == "浏览器" && ($1 in want) { print $1 }
+      ' "$conf" >> "$T.browsers"
     fi
-  done < "$H/.apps.now" 2>/dev/null
+    while IFS=$'\t' read -r name path; do
+      [ -n "$name" ] || continue
+      app_is_browser "$path" && printf '%s\n' "$name"
+    done < "$H/.apps.now" >> "$T.browsers"
+  fi
   LC_ALL=C awk -F'|' -v dir="$T" -v bset="$bset" -v bf="$T.browsers" -v pf="$T.pins" -v rf="$T/regexes" '
     function js(s) { gsub(/\\/, "\\\\", s); gsub(/"/, "\\\"", s); return s }
     function rx(n,   t) { t = n; gsub(/[][\\.*^$+?(){}|\/]/, "\\\\&", t); return "(?i)/" t "\\.app/" }          # 应用名里的正则符号转义, 再整体当 JSON 字符串写
@@ -123,9 +133,11 @@ ovr_sync() {
   # 没有 overrides.tsv 时 awk 不会产出文件: 补齐占位, 保证每个规则集文件都存在
   for name in direct appdirect browserdirect browserauto browserpin browserpinauto pin pinauto apppin apppinauto appauto auto; do [ -f "$T/$name.json" ] || printf '%s\n' '{"version":3,"rules":[{"domain":["enana-placeholder.invalid"]}]}' > "$T/$name.json"; done
   for f in "$T"/*.json; do
-    name=$(basename "$f"); body=$(cat "$f"); path=$(rule_file "ovr-$name")
+    [ -f "$f" ] || continue
+    name=${f##*/}; body=$(<"$f"); path=$(rule_file "ovr-$name")
     mkdir -p "${path%/*}"
-    if [ ! -f "$path" ] || [ "$(cat "$path")" != "$body" ]; then printf '%s\n' "$body" > "$path.tmp" && cat "$path.tmp" > "$path" && rm -f "$path.tmp"; fi
+    # 直接写到原文件上 (inode 不变, 核心的文件监视继续有效)。$(<file) 会吃掉结尾换行, 和以前的 $(cat) 比较一样。
+    if [ ! -f "$path" ] || [ "$(<"$path")" != "$body" ]; then printf '%s\n' "$body" > "$path"; fi
   done
   rm -rf "$T" "$T.pins" "$T.browsers"
 }
@@ -209,18 +221,19 @@ apps_scan() { # 新应用写入 overrides.tsv: 首次扫描 (或扫描范围扩�
   apps_times_update
   _apps_fix_browsers
   before=$(wc -l < "$H/overrides.tsv" | tr -d ' ')
-  # 只有还没有记录的应用才处理; 浏览器要读 Info.plist, 所以逐个判断 (新应用不多)
+  # 只有还没有记录的应用才处理; 浏览器要读 Info.plist, 所以逐个判断 (新应用不多)。
+  # 已有记录的应用用一次 awk 滤掉, 不再每个应用起一次 awk (Windows 上每次后台扫描都会扫几十个)。
   : > "$H/.apps.add"
+  _apps_unseen > "$H/.apps.new"
   while IFS=$'\t' read -r name path; do
     [ -n "$name" ] || continue
     case $name in *[\|\"\\/]*) continue ;; esac; [ ${#name} -le 80 ] || continue
-    awk -F'|' -v n="$name" '$1=="app" && $2==n {f=1} END{exit f?0:1}' "$H/overrides.tsv" && continue
     rec=$(apps_conf_rec "$name"); state=direct
     if [ -n "$rec" ]; then [ "$first" = 1 ] && state=$rec || state=direct
     elif app_is_browser "$path"; then state=follow; fi
     if [ "$first" = 1 ]; then flag=def; else flag=new; fi
     printf 'app|%s|%s|%s|\n' "$name" "$state" "$flag" >> "$H/.apps.add"
-  done < "$H/.apps.now"
+  done < "$H/.apps.new"
   cat "$H/.apps.add" >> "$H/overrides.tsv"
   after=$(wc -l < "$H/overrides.tsv" | tr -d ' ')
   printf '%s\n' "$APPS_SCAN_V" > "$H/apps.seen"
@@ -231,8 +244,16 @@ apps_scan() { # 新应用写入 overrides.tsv: 首次扫描 (或扫描范围扩�
   elif [ "$first" = 1 ] && [ $((after - before)) -gt 0 ]; then
     oplog "${OP_WHO:-auto}" "识别已安装的应用" "$(kv count $((after - before)) scan_v "$APPS_SCAN_V" browsers "$(awk -F'|' '$3=="follow" && $4=="def" {n++} END{print n+0}' "$H/.apps.add")")" ok
   fi
-  rm -f "$H/.apps.add"
+  rm -f "$H/.apps.add" "$H/.apps.new"
   echo $((after - before))
+}
+_apps_unseen() { # 已安装、overrides.tsv 里还没有 app 行的应用: 名称<TAB>路径 (保持 .apps.now 的顺序)。一次 awk。
+  [ -s "$H/.apps.now" ] || return 0
+  LC_ALL=C awk -F'|' -v now="$H/.apps.now" '
+    BEGIN { while ((getline line < now) > 0) if (line != "") order[++nn] = line; close(now) }
+    $1 == "app" && $2 != "" { have[$2] = 1 }
+    END { for (i = 1; i <= nn; i++) { line = order[i]; n = line; sub(/\t.*/, "", n); if (n != "" && !(n in have)) print line } }
+  ' "$H/overrides.tsv"
 }
 
 _apps_rules_sum() { # ovr_sync 写的规则集文件 (rules/ovr-*/ovr-*.json) 的校验和: 扫描是否改动了规则集
@@ -332,6 +353,7 @@ apps_rerecommend() { # 云端下发了新的应用推荐 (或首次扫描时还�
 apps_times_update() {
   local f="$H/apps.times" b name path
   [ -s "$H/.apps.now" ] || return 0
+  if [ "${ENANA_PLATFORM:-darwin}" = windows ]; then _apps_times_update_windows; return; fi
   touch "$f"; b=$(mktemp)
   while IFS=$'\t' read -r name path; do [ -n "$name" ] && printf '%s\t%s\n' "$name" "$(os_birth_time "$path")"; done < "$H/.apps.now" > "$b"
   # 旧文件在 BEGIN 里读: 不能用 `NR == FNR` 两个文件的写法 —— 旧文件是空的 (第一次扫描 / 以前被这个写法清空过) 时 FNR 永远追上 NR, 新数据整个被当成「旧文件」吞掉, 文件永远是空的
@@ -339,6 +361,32 @@ apps_times_update() {
     BEGIN { while ((getline line < old) > 0) { split(line, a, "\t"); if (a[1] != "" && a[2] ~ /^[0-9]+$/ && a[2] + 0 > 0) s[a[1]] = a[2] } close(old) }
     { i = $2; if (i !~ /^[0-9]+$/) i = 0; printf "%s\t%s\t%s\n", $1, ($1 in s ? s[$1] : now), i }' "$b" > "$f.new" && mv "$f.new" "$f"
   rm -f "$b" "$f.new"
+}
+_apps_times_update_windows() { # 一次 stat 读完全部路径的创建时间 (GNU stat %W 为 0 时退回修改时间)。不再每个应用 fork 一次。
+  local f="$H/apps.times" list path i=0
+  local paths=()
+  touch "$f"
+  while IFS=$'\t' read -r _ path; do
+    [ -n "$path" ] || continue
+    paths[i]=$path; i=$((i + 1))
+  done < "$H/.apps.now"
+  [ "$i" -gt 0 ] || return 0
+  list=$(mktemp)
+  stat -c $'%W\t%Y\t%n' -- "${paths[@]}" > "$list" 2>/dev/null || true
+  LC_ALL=C awk -F'\t' -v now="$(now)" -v old="$f" -v st="$list" '
+    BEGIN {
+      while ((getline line < old) > 0) { split(line, a, "\t"); if (a[1] != "" && a[2] ~ /^[0-9]+$/ && a[2] + 0 > 0) s[a[1]] = a[2] }
+      close(old)
+      while ((getline line < st) > 0) {
+        split(line, a, "\t"); w = a[1]; y = a[2]; p = a[3]
+        t = (w ~ /^[0-9]+$/ && w + 0 > 0) ? w : ((y ~ /^[0-9]+$/ && y + 0 > 0) ? y : 0)
+        birth[p] = t
+      }
+      close(st)
+    }
+    { p = $2; t = (p in birth) ? birth[p] : 0; printf "%s\t%s\t%s\n", $1, ($1 in s ? s[$1] : now), t }
+  ' "$H/.apps.now" > "$f.new" && mv "$f.new" "$f"
+  rm -f "$list" "$f.new"
 }
 
 apps_json() { # 已安装应用 + 当前状态 + 推荐 (JSON 数组)

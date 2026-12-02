@@ -139,8 +139,17 @@
   TP.override = async function (kind, value, state, target) {
     var q = { kind: kind, value: value, state: state };
     if (state === 'pin' && target) q.target = target;
-    var r = await TP.helper('POST', '/api/override', { q: q });
-    if (r.job) await TP.jobs.runInDock(window.I18N.t('job.override'), function () { return Promise.resolve(r); });
+    var r = await TP.helper('POST', '/api/override', { q: q, timeout: 60000 });
+    if (r.job) {
+      var done = await TP.jobs.runInDock(window.I18N.t('job.override'), function () { return Promise.resolve(r); });
+      // The dock already reported the failure. Throw so callers restore the previous policy,
+      // and mark it handled so the generic toast does not repeat that message.
+      if (!done.ok) {
+        var err = done.error || new Error(window.I18N.t('error.generic'));
+        if (!err.kind || (err.kind !== 'auth' && err.kind !== 'cancel')) err.kind = 'cancel';
+        throw err;
+      }
+    }
     return r;
   };
   /* 可以单独指定的固定出口: 配置里前 TP.PIN_MAX 个 role=pin 的服务器 (和 lib/apps.sh 的 OVR_PIN_MAX、lib/config.sh 的规则集序号一致); 不到 2 个就没有「指定」这回事 (只有一个时也能看到走的是它, 见 exits.js) */

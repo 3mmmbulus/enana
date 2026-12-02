@@ -1,5 +1,19 @@
 # Changelog / 更新日志
 
+## 2.3.28 (2026-12-03)
+
+### 中文
+- **Windows: 添加或部署服务器, 或把应用从「直连」改成「自动线路」, 不再提示「辅助服务响应超时」:** 轻量模式 (系统代理) 下这些操作要重写规则。以前写在同一次请求里, 辅助服务一卡住, 控制台十几秒就放弃, 改动没有保存。现在马上返回一个后台任务, 控制台等它完成; 规则仍由核心自己加载, 不因此重启代理。生成规则时也不再为每个已安装的应用单独启动一次处理, 少了很多会卡住的 Git Bash。macOS 上这些操作仍当场完成。
+- **仍然超时时, 在终端运行 `enana restart`:** 这会关掉辅助服务再启动, 并清掉卡住的 Git Bash。仪表盘里的「重启服务」只重启代理核心, 清不掉这个状态; 超时提示里也写了这一点。
+- **日志里能对上是哪一次请求:** 每条请求开始时, `api.log` 记下时间和路径, 方便看出是哪一步卡住。
+- **Mac 与 Windows 同步发布。** 这一版的改动在 Windows 预览; macOS 没有单独的功能变化, 两边的官方版本都是 2.3.28。
+
+### English
+- **Windows: adding or deploying a server, or switching an app from Direct to Automatic, no longer shows "the helper service timed out":** in Lightweight mode (system proxy) those actions rewrite the rules. They used to do that inside the same request, so when the helper stalled the dashboard gave up after about fifteen seconds and the change was not saved. They now return a background job that the dashboard waits for; the core still loads the rules itself, and the proxy is not restarted for this. Building the rules no longer starts a separate step for every installed app, so there are far fewer Git Bash processes that can stall. On macOS these actions still finish in the request, as before.
+- **If it still times out, run `enana restart` in a terminal:** that shuts the helper service down and starts it again, and clears a stuck Git Bash. Restart service in the dashboard only restarts the proxy core and does not clear this; the timeout message says so.
+- **The log shows which request it was:** at the start of each request, `api.log` records the time and the path, so a stuck step can be identified.
+- **macOS and Windows ship together.** The changes in this version are in the Windows preview; macOS has no separate feature change, and the official version is 2.3.28 on both.
+
 ## 2.3.27 (2026-10-19)
 
 ### 中文

@@ -28,6 +28,25 @@ os_system_service_running() { os_system_service_info; [ "${SVC_RUNNING:-0}" = 1 
 os_system_service_pid() { os_system_service_info; printf '%s' "${SVC_PID:-}"; }
 os_system_service_start() { os_aux_load || return 1; windows_control start; }
 os_system_service_restart() { os_aux_load || return 1; windows_control restart; }
+# 完整重启辅助服务 (worker.js), 不是只重启 sing-box。卡住的 api.sh 往往是 usr\bin\bash.exe,
+# 父进程已经退出后, 只向 worker 发 restart 清不掉它。enana restart 走这里。
+os_helper_restart() {
+  local pid i=0
+  windows_control shutdown || true
+  if windows_worker_alive; then
+    pid=$(sed -n 's/.*"pid":[[:space:]]*\([0-9][0-9]*\).*/\1/p' "$H/runtime/service.json" | head -n 1)
+    case $pid in
+      ''|*[!0-9]*) ;;
+      *) MSYS2_ARG_CONV_EXCL='*' taskkill.exe /PID "$pid" /T /F >/dev/null 2>&1 || true ;;
+    esac
+    win_bridge worker-stop || true
+    sleep 0.5
+  fi
+  win_bridge reap-bash || true
+  win_bridge worker-start || return 1
+  while [ "$i" -lt 60 ]; do windows_worker_alive && return 0; i=$((i + 1)); sleep 0.25; done
+  return 1
+}
 os_system_service_stop() { windows_control stop; }
 os_service_info() {
   local s; s=$(win_bridge tun-info)

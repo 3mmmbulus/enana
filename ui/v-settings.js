@@ -169,7 +169,11 @@
     ok = await ui.confirmDialog({ title: t('set.asite.clearTitle'), message: t('set.asite.clearMsg', { n: n }), detail: TP.tunDetail([t('set.asite.clearD')]), confirmText: t('set.asite.clearGo'), danger: true });
     if (!ok) return;
     r = await TP.helper('POST', '/api/sites/auto/clear');
-    if (r.job) await TP.jobs.runInDock(t('set.asite.clear'), function () { return Promise.resolve(r); });
+    if (r.job) {
+      var cleared = await TP.jobs.runInDock(t('set.asite.clear'), function () { return Promise.resolve(r); });
+      if (!cleared.ok) return;
+      if (cleared.job && cleared.job.result && cleared.job.result.removed != null) r = Object.assign({}, r, cleared.job.result);
+    }
     ui.toast(t('set.asite.cleared', { n: (r && +r.removed) || n }), 'ok');
     await TP.loadState(); renderAutoSites();
   }

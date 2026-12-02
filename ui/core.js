@@ -228,6 +228,11 @@
    * E_LOGIN_REQUIRED (只有 enana 账号能用的接口, 而这台电脑没有登录): 交给 TP.auth.loginRequired (界面切到未登录状态; 用户的操作 (非 GET) 弹出一次登录框),
    *   抛出 kind 'cancel' + code E_LOGIN_REQUIRED (和取消一样, 各处的通用错误提示都不再另弹; 要自己处理的调用方看 e.code)。
    * 不信任 Content-Type: 一律按文本读取, 看起来像 JSON 才解析。 */
+  function helperTimeoutKey() {
+    var win = (S.state && S.state.platform && S.state.platform.os === 'windows') ||
+      (typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || ''));
+    return win ? 'error.helperTimeoutWin' : 'error.helperTimeout';
+  }
   TP.helper = async function (method, path, o) {
     o = o || {};
     /* 敏感操作, 但没有登录 enana 账号: 辅助服务不要求输入密码 (没有账号可以验证), 由一次确认代替它 (auth.js 的 TP.sudo.guestOk: 不用问时直接返回 true, 要问时返回 Promise<是否继续>;
@@ -242,11 +247,11 @@
     if (o.form) { body = new URLSearchParams(o.form).toString(); headers['Content-Type'] = 'application/x-www-form-urlencoded'; }
     else if (body != null) headers['Content-Type'] = 'text/plain;charset=UTF-8';
     try {
-      res = await fetchT(TP.cfg.apiBase + path + qs(o.q), { method: method, headers: headers, body: body }, o.timeout || 15000);
+      res = await fetchT(TP.cfg.apiBase + path + qs(o.q), { method: method, headers: headers, body: body }, o.timeout || 45000);
     } catch (e) {
       // 超时 (AbortError) 只说明这一次慢, 辅助服务并没有停 (Windows 上 /api/state、/api/job 偶尔会超过时限): 只有连不上才标记为未运行, 否则横幅会一闪一闪
       if (!e || e.name !== 'AbortError') setHelper(false);
-      throw mkErr('unreachable', t(e && e.name === 'AbortError' ? 'error.helperTimeout' : 'error.helperUnreachable'));
+      throw mkErr('unreachable', t(e && e.name === 'AbortError' ? helperTimeoutKey() : 'error.helperUnreachable'));
     }
     setHelper(true);
     if (res.status === 401 && !o.noAuth) {
@@ -256,7 +261,7 @@
       TP.emit('unauth'); throw mkErr('auth', t('error.sessionExpired'));
     }
     try { text = await res.text(); }
-    catch (e) { if (e && e.name === 'AbortError') throw mkErr('unreachable', t('error.helperTimeout')); throw mkErr('http', t('error.readFailed')); }   // 响应头已经收到, 辅助服务是在线的: 不再标记为未运行
+    catch (e) { if (e && e.name === 'AbortError') throw mkErr('unreachable', t(helperTimeoutKey())); throw mkErr('http', t('error.readFailed')); }   // 响应头已经收到, 辅助服务是在线的: 不再标记为未运行
     finally { res.done(); }
     if (/^\s*\{/.test(text)) { try { j = JSON.parse(text); } catch (e) { j = null; } }
     if (j && j.code === 'E_SUDO_REQUIRED' && !o.noSudo && !o._retried && TP.sudo) {         // 需要再次输入登录密码: 弹出密码框, 通过后带着 X-Enana-Sudo 重试同一个请求
@@ -341,7 +346,7 @@
     if (!quiet) { applying++; TP.emit('applying', true); }
     try {
       for (;;) {
-        try { j = await TP.helper('GET', '/api/job', { q: { id: id }, timeout: 8000 }); fails = 0; }
+        try { j = await TP.helper('GET', '/api/job', { q: { id: id }, timeout: 20000 }); fails = 0; }
         catch (e) {
           if (e.kind === 'api' || e.kind === 'auth' || ++fails > max) throw e;     // 任务不存在 / 和本机服务的连接失效 / 辅助服务长时间无响应
           await TP.sleep(500); continue;

@@ -97,6 +97,7 @@
     if (r && r.job) {
       d = await TP.jobs.runInDock(title, function () { return Promise.resolve(r); });
       if (!d.ok) throw (d.error || new Error('failed'));
+      if (d.job && d.job.result && typeof d.job.result === 'object') r = Object.assign({}, r, d.job.result);
     }
     if (TP.afterApply) TP.afterApply();
     X.load();

@@ -49,3 +49,5 @@ foreach ($name in @('launcher.log','worker.log','api.log','check.log','sing-box.
         Write-Output $line
     }
 }
+Write-Output 'hint.helper_timeout=If the dashboard says the helper timed out while this API port is still listening, run: enana restart'
+Write-Output 'hint.helper_timeout.detail=That restarts the helper service. Restart service in the dashboard only restarts the proxy core and leaves a stuck Git Bash (often runtime\git\usr\bin\bash.exe) running.'

@@ -494,7 +494,7 @@
         }
         q.background = 1;
       }
-      res = await TP.helper('POST', '/api/servers/import', { q: q, body: body });
+      res = await TP.helper('POST', '/api/servers/import', { q: q, body: body, timeout: 60000 });
       if (res.job) await TP.jobs.follow(res.job, card ? { fromJob: function (jj) { card.set({ pct: 40 + (+jj.pct || 0) * 0.6, msg: jj.msg || t('job.applying'), steps: steps }); } } : null);
       steps[2].state = 'done';
       c = subCounts(res);

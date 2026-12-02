@@ -259,6 +259,7 @@
     "error.unknown": "Unknown error",
     "error.helperUnreachable": "Can’t reach the local helper service (it may not be running)",
     "error.helperTimeout": "The helper service timed out",
+    "error.helperTimeoutWin": "The helper service timed out. If you were changing an app policy or adding a server, that change may not have been saved. In a terminal, run enana restart to restart the helper service. Restart service in the dashboard only restarts the proxy core and does not clear a stuck Git Bash.",
     "error.readFailed": "Couldn’t read the response",
     "error.sessionExpired": "The connection to the local enana service was lost; reconnecting",
     "error.helperStatus": "The helper service returned an error (HTTP {status})",
