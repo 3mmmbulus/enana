@@ -197,7 +197,8 @@
 
 ### `POST /api/exits/move?from=&to=[&kind=]`
 一次改写应用 / 网站 / 服务的出口 (换节点时不用逐个修改)。`from` = `DEFAULT` (跟随默认的) | `PINAUTO` | `ORPHAN` (全部孤儿) | 某个服务器名 (所有指定了它的); `to` = `DEFAULT` (改成跟随默认) | `PINAUTO` | 某个固定出口 (后两者要求固定出口 ≥ 2 个且在 `max` 之内, 否则 `E_INVALID`); `kind` 空 = 全部 | `app` | `site` | `service`。只动状态是 `pin` 的行, 标记设为 `ack`; 幂等。
-- **非 TUN**: 同步完成, 和 `POST /api/override` 一样只写规则集文件 (核心热加载, **不重启**), 服务通过 `PUT /proxies/<svc>` 切换: → `{"ok":true,"moved":{"apps":1,"sites":2,"services":3},"services_known":true,"services_failed":0}`。
+- **非 TUN (macOS / Linux)**: 同步完成, 和 `POST /api/override` 一样只写规则集文件 (核心热加载, **不重启**), 服务通过 `PUT /proxies/<svc>` 切换: → `{"ok":true,"moved":{"apps":1,"sites":2,"services":3},"services_known":true,"services_failed":0}`。
+- **非 TUN (Windows)**: 同样只写规则集、不重启, 但立即返回 `{"ok":true,"job":"exits-hot-…"}`。完成数量在任务 `result.moved` 里 (和上面的 `moved` 相同)。
 - **TUN**: → `{"ok":true,"job":"exits-move-…"}` (后台任务, 经 `op_txn` → `apply_config` → 免密规则同步助手, **不重启核心**, 也就不要管理员密码; 没有助手时和其它策略改动一样走完整安装)。事务失败 (例如取消了管理员授权) 时覆盖整体回滚, 服务的选择器也切回原来的。
 - 操作记录: `移动固定出口 from=… to=… kind=… apps=… sites=… services=…`。
 
@@ -501,7 +502,7 @@
 
 `POST /api/network-mode` 表单 `mode=system|tun` → `{ok:true,job}`。设置是本机独有, 不进入跨设备同步; 升级缺省 `system`。`GET /api/state` 与 `/api/settings` 的 `proxy` 增加 `network_mode`、`tun_ready`。
 
-TUN 使用管理员授权后的规则快照。此模式下 `/api/override`、`/api/exits/move`、`/api/exits/freeze`、`/api/apps/adopt`、`/api/apps/scan` (界面自动扫描 `background=1` 且没有变化时除外, 直接返回列表)、`/api/sites/auto/clear` 返回异步 `{ok:true,job}`, 前端必须等 job 完成再显示成功, 取消授权时事务撤销。System Proxy 下这些接口沿用立即响应/文件热加载。自动识别网站也必须先应用快照, 再验证实际连接; 不能把用户目录文件已更改当成 root 核心规则已生效。
+TUN 使用管理员授权后的规则快照。此模式下 `/api/override`、`/api/exits/move`、`/api/exits/freeze`、`/api/apps/adopt`、`/api/apps/scan` (界面自动扫描 `background=1` 且没有变化时除外, 直接返回列表)、`/api/sites/auto/clear` 返回异步 `{ok:true,job}`, 前端必须等 job 完成再显示成功, 取消授权时事务撤销。macOS / Linux 的 System Proxy 下这些接口沿用立即响应/文件热加载 (只写规则集, 核心自己监视文件, 不重启)。Windows 的 System Proxy 同样不重启核心, 但这些写入 (以及手动的 `POST /api/apps/scan`, 不含 `background=1`) 也返回 `{ok:true,job}`: 规则集生成改到后台任务里, 避免 Git Bash 的 fork 把一次同步请求拖过控制台超时。自动识别网站也必须先应用快照, 再验证实际连接; 不能把用户目录文件已更改当成 root 核心规则已生效。
 
 访问记录新增 `capture:"mixed|tun"` (老记录可能为空)。
 

@@ -151,6 +151,7 @@ Windows 请用 PowerShell 一行命令安装 (见 README); Linux 计划见 docs/
 已重启	Restarted
 重启服务	Restart service
 没有在 15 秒内启动: 运行 enana doctor	Didn’t start within 15 seconds — run enana doctor
+辅助服务没有重新启动: 运行 enana doctor	The helper service did not start again — run enana doctor
 系统代理没有关闭成功 (需要管理员密码), 服务未停止以免断网; 请重试 enana off	Couldn’t turn off the system proxy (it needs your admin password). The service was left running so you don’t lose your connection; try enana off again
 已关闭系统代理并停止服务	System proxy turned off and service stopped
 (暂无日志)	(no logs yet)
@@ -220,6 +221,7 @@ enana * — 代理环境控制台 (服务器/订阅/应用/网站请在仪表盘
   enana                打开控制台 (状态 · 一键重启 · 暂停 · 更新 · 日志 · 诊断 · 退出账号 · 卸载)	  enana                Open the console (status · one-click restart · pause · update · logs · diagnostics · log out · uninstall)
   enana status         查看运行状态	  enana status         Show the running status
   enana restart        重启代理服务	  enana restart        Restart the proxy service
+Windows: enana restart 会关掉辅助服务再启动, 卡住的 Git Bash 也会被清掉。仪表盘里的「重启服务」只重启代理核心, 清不掉「辅助服务响应超时」。	Windows: enana restart shuts down the helper service and starts it again, which also clears a stuck Git Bash. Restart service in the dashboard only restarts the proxy core and does not clear “helper service timed out”.
   enana on | off       开启 / 关闭 (系统代理 + 服务)	  enana on | off       Turn on / off (system proxy + service)
   enana start | stop   仅启动 / 停止服务 (stop 同时会关闭系统代理, 避免断网)	  enana start | stop   Start / stop the service only (stop also turns off the system proxy, so you stay online)
   enana update         更新规则集 + 订阅 (--quiet 只刷新到期的订阅)	  enana update         Update rule sets + subscriptions (--quiet only refreshes subscriptions that are due)
@@ -351,6 +353,7 @@ GitHub 不通: 将依次尝试镜像; 也可手动下载安装包 (SINGBOX_TGZ=�
 状态无效	Invalid state
 名称格式不正确	The name format isn’t valid
 修改应用/网站策略	Change app/site policy
+写入策略规则	Write policy rules
 订阅名称不合法	The subscription name isn’t valid
 没有收到服务器数据	No server data was received
 没有可导入的服务器	There are no servers to import

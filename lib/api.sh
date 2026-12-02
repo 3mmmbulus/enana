@@ -47,6 +47,16 @@ deny() { send "$1" application/json "{\"ok\":false,\"code\":\"$2\",\"error\":\"$
 IFS= read -r req || exit 0; req=${req%$'\r'}
 method=${req%% *}; _rest=${req#* }; target=${_rest%% *}
 path=${target%%\?*}; query=''; case $target in *\?*) query=${target#*\?} ;; esac
+# api.log (标准错误) 记下请求时间和路径, 不含查询串 (里面可能有令牌)。Windows 上 worker 也会在拉起 bash 之前写一行;
+# 这里盖住 macOS 的 launchd, 以及 bash 已经起来之后、fork 失败之前的那一段。静态文件不记, 免得把接口行挤出诊断导出的最后 200 行。
+if [ "${ENANA_API_PIPE:-0}" != 1 ]; then
+  case $path in
+    /api/*)
+      _apip=$path; [ ${#_apip} -le 200 ] || _apip=${_apip:0:200}
+      if [ -n "${MSYSTEM:-}" ]; then printf '%(%F %T)T %s %s\n' -1 "$method" "$_apip" >&2
+      else printf '%s %s %s\n' "$(date '+%F %T')" "$method" "$_apip" >&2; fi ;;
+  esac
+fi
 shopt -s nocasematch                                                  # 头名不区分大小写; 不用 tr, 每个请求少起十几个进程
 while IFS= read -r line; do
   line=${line%$'\r'}; [ -z "$line" ] && break
@@ -547,6 +557,12 @@ ep_override() {
     local j; j=$(job_spawn override "$APPLY_STEPS" "$kind" "$value" "$state" "$target"); okj "\"job\":\"$j\""
     return
   fi
+  # Windows 系统代理: ovr_sync 以前堵在这条请求里。Git Bash 一 fork 失败, 15 秒超时会把进程杀掉,
+  # overrides 还没写成目标状态, 操作记录也没有成功的「修改应用/网站策略」。先校验再交后台任务 (只热写规则集, 不重启核心)。
+  if [ "${ENANA_PLATFORM:-darwin}" = windows ]; then
+    local j; j=$(job_spawn override-hot '写入策略规则' "$kind" "$value" "$state" "$target"); okj "\"job\":\"$j\""
+    return
+  fi
   lock_take || fail "系统繁忙, 请重试" E_BUSY
   if [ "$kind" = site ] && [ "$state" = follow ]; then ovr_delete site "$value"; autosite_forget "$value" dismiss; else ovr_set "$kind" "$value" "$state" ack "$target"; fi
   ovr_sync; lock_drop
@@ -558,6 +574,9 @@ ep_apps_adopt() { # 采用推荐设置: 不带 names = 所有「新应用」; �
   local names n F=''; names=$(fp names)
   if [ "${NETWORK_MODE:-system}" = tun ]; then
     local j; j=$(job_spawn apps-adopt "$APPLY_STEPS" "$names"); okj "\"job\":\"$j\""; return
+  fi
+  if [ "${ENANA_PLATFORM:-darwin}" = windows ]; then
+    local j; j=$(job_spawn apps-adopt-hot '采用推荐设置' "$names"); okj "\"job\":\"$j\""; return
   fi
   if [ -n "$names" ]; then F=$(mktemp); printf '%s\n' "$names" > "$F"; fi
   lock_take && { apps_adopt "$F"; lock_drop; }
@@ -574,6 +593,9 @@ ep_apps_scan() { # 手动扫描 (按钮) 照旧开应用任务; 界面自动扫�
     apps_scan_bg; rc=$?
     # 后台开的任务: 操作记录里写「自动」; APPS_BG_JOB=1 让任务里的配置应用不弹管理员框、不改模式 (见 apply_config). 只作用于这一次启动, 不留在本进程里
     if [ "$rc" = 0 ]; then j=$(OP_WHO=auto APPS_BG_JOB=1 job_spawn apps-scan "$APPLY_STEPS"); okj "\"job\":\"$j\""; return; fi
+  elif [ "${ENANA_PLATFORM:-darwin}" = windows ] && [ "$bg" = 0 ]; then
+    # 手动扫描会枚举开始菜单并重写规则集。后台扫描 (background=1) 仍在这条请求里做, 但不再为每个已安装应用 fork awk。
+    j=$(job_spawn apps-scan-hot '识别已安装的应用'); okj "\"job\":\"$j\""; return
   else
     lock_take && { apps_scan >/dev/null; apps_pending_clear; lock_drop; }      # 系统代理模式直接应用了, 之前 TUN 记下的待应用就不再需要
   fi
@@ -611,6 +633,7 @@ ep_exits_apply() { # POST /api/exits/move (from to [kind]) 和 POST /api/exits/f
   local from=$1 to=$2 kind=$3
   exits_move_check "$from" "$to" "$kind" || fail "$EXITS_ERR" "$EXITS_CODE"
   if [ "${NETWORK_MODE:-system}" = tun ]; then okj "\"job\":\"$(job_spawn exits-move "$APPLY_STEPS" "$from" "$to" "$kind")\""; return; fi
+  if [ "${ENANA_PLATFORM:-darwin}" = windows ]; then okj "\"job\":\"$(job_spawn exits-hot '移动固定出口' "$from" "$to" "$kind")\""; return; fi
   lock_take || fail "系统繁忙, 请重试" E_BUSY
   exits_move_run "$from" "$to" "$kind"; lock_drop
   okj "\"moved\":{\"apps\":$EXITS_M_APPS,\"sites\":$EXITS_M_SITES,\"services\":$EXITS_M_SVC},\"services_known\":$([ "$EXITS_SVC_KNOWN" = 1 ] && echo true || echo false),\"services_failed\":$EXITS_M_SVCFAIL"
@@ -639,6 +662,9 @@ ep_audit() { # 仪表盘直接对代理核心做的、不经过辅助服务的�
 ep_sites_auto_clear() { # 撤销所有「自动识别」添加的网站
   if [ "${NETWORK_MODE:-system}" = tun ]; then
     local j; j=$(job_spawn autosites-clear "$APPLY_STEPS"); okj "\"job\":\"$j\""; return
+  fi
+  if [ "${ENANA_PLATFORM:-darwin}" = windows ]; then
+    local j; j=$(job_spawn autosites-hot '自动识别: 全部撤销'); okj "\"job\":\"$j\""; return
   fi
   local n; n=$(autosite_remove_all)
   oplog dashboard "自动识别: 全部撤销" "$(kv count "${n:-0}")" ok

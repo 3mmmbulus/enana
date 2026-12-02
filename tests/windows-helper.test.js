@@ -3,7 +3,7 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),os=require('node:os'),path=require('node:path'),dgram=require('node:dgram');
 const {applicationRegex,nativePaths,requestSize,regexMap,dnsProbe,control,windowsRules}=require('../windows/helper.js');
 const {spawn}=require('node:child_process');
-const {workerLog}=require('../windows/worker.js');
+const {workerLog,logStamp,requestLine,selectKillPids,selectShutdownPids,parseProcessJson,isUserCli}=require('../windows/worker.js');
 function match(rx,file){return new RegExp(rx.slice(4),'i').test(file);}
 function temporary(fn){const dir=fs.mkdtempSync(path.join(os.tmpdir(),'enana-windows-test-'));try{return fn(dir);}finally{fs.rmSync(dir,{recursive:true,force:true});}}
 test('scheduled worker startup errors persist with timestamps and redact URL/token values',()=>temporary(dir=>{
@@ -83,6 +83,41 @@ test('Windows DNS benchmark validates a real local UDP DNS response',async()=>{
  const server=dgram.createSocket('udp4');server.on('message',(b,peer)=>{const reply=Buffer.from(b);reply[2]=0x81;reply[3]=0x80;server.send(reply,peer.port,peer.address);});
  await new Promise(r=>server.bind(0,'127.0.0.1',r));try{assert.ok(await dnsProbe('127.0.0.1',server.address().port,'example.test'));}finally{server.close();}
  assert.throws(()=>dnsProbe('127.0.0.1',53,'bad_name.example'));assert.throws(()=>dnsProbe('127.0.0.1',0,'example.test'));
+});
+test('api.log stamp is local YYYY-MM-DD HH:MM:SS and the request line drops the query',()=>{
+ const d=new Date(2026,11,2,23,43,58);
+ assert.equal(logStamp(d),'2026-12-02 23:43:58');
+ const body=Buffer.from('POST /api/override?kind=app&value=Chrome&state=auto HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n');
+ assert.deepEqual(requestLine(body),{method:'POST',path:'/api/override'});
+ assert.equal(requestLine(Buffer.from('GET /enana/admin/app.js HTTP/1.1\r\n\r\n')).path,'/enana/admin/app.js');
+ assert.equal(isUserCli('bash C:\\Users\\a\\AppData\\Local\\enana\\enana restart'),true);
+ assert.equal(isUserCli('bash C:\\Users\\a\\AppData\\Local\\enana\\lib\\api.sh'),false);
+ assert.equal(isUserCli('bash C:\\Users\\a\\AppData\\Local\\enana\\enana _job override-hot id'),false);
+});
+test('reaping follows the whole bash tree and spares a detached job when the request bash exits',()=>{
+ const procs=[
+  {pid:11,ppid:10,cmd:'bash lib/api.sh'},
+  {pid:12,ppid:11,cmd:'bash lib/api.sh'},
+  {pid:13,ppid:10,cmd:'bash C:\\enana _job override-hot id'},
+  {pid:14,ppid:13,cmd:'awk -f rules'}
+ ];
+ assert.deepEqual(selectKillPids(procs,10,true).sort((a,b)=>a-b),[11,12]);
+ assert.deepEqual(selectKillPids(procs,10,false).sort((a,b)=>a-b),[11,12,13,14]);
+});
+test('helper shutdown kills api.sh and usr\\bin bash orphans but not the enana restart console',()=>{
+ const prefix='C:\\Users\\a\\AppData\\Local\\enana\\runtime\\git';
+ const procs=[
+  {pid:10,ppid:1,exe:prefix+'\\bin\\bash.exe',cmd:'bash C:\\Users\\a\\AppData\\Local\\enana\\enana restart'},
+  {pid:11,ppid:99,exe:prefix+'\\usr\\bin\\bash.exe',cmd:'bash C:\\Users\\a\\AppData\\Local\\enana\\lib\\api.sh'},
+  {pid:12,ppid:11,exe:prefix+'\\usr\\bin\\awk.exe',cmd:'awk'},
+  {pid:13,ppid:11,exe:prefix+'\\usr\\bin\\bash.exe',cmd:'bash C:\\enana _job exits-hot'},
+  {pid:14,ppid:4,exe:prefix+'\\bin\\bash.exe',cmd:'bash C:\\enana tick --quiet'},
+  {pid:20,ppid:99,exe:'C:\\Windows\\System32\\bash.exe',cmd:'api.sh'}
+ ];
+ const killed=selectShutdownPids(procs,{runtimePrefix:prefix,workerPid:4}).sort((a,b)=>a-b);
+ assert.deepEqual(killed,[11,12,13,14]);
+ assert.deepEqual(parseProcessJson('{"ProcessId":8,"ParentProcessId":4,"ExecutablePath":"C:\\\\git\\\\bash.exe","CommandLine":"api.sh"}'),[{pid:8,ppid:4,exe:'C:\\git\\bash.exe',cmd:'api.sh'}]);
+ assert.deepEqual(parseProcessJson(''),[]);
 });
 test('shutdown waits for the acknowledged worker to exit after removing its state file',async()=>{
  const dir=fs.mkdtempSync(path.join(os.tmpdir(),'enana-shutdown-test-'));

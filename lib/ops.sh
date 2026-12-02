@@ -681,6 +681,61 @@ op_maintain() {
 }
 
 # 供 `enana _job <名称> <id> [参数…]` 在后台运行
+# Windows 系统代理: 和同步路径一样只重写规则集 (核心监视文件, 不生成配置、不重启)。
+# 放进后台任务是为了让 HTTP 请求马上返回; 仪表盘再轮询。TUN 仍走原来的 override / exits-move 事务。
+op_override_hot() { # kind value state [target]
+  local kind=$1 value=$2 state=$3 target=${4:-} old oldt src
+  case $state in follow|direct|pin|auto) ;; *) job_fail "状态无效" 0; return 1 ;; esac
+  ovr_valid "$kind" "$value" || { job_fail "名称格式不正确" 0; return 1; }
+  [ "$state" = pin ] || target=''
+  ovr_target_valid "$target" || { job_fail "指定的固定出口不存在 (固定出口至少要有 2 个才能单独指定)" 0; return 1; }
+  old=$(ovr_get "$kind" "$value"); oldt=$(ovr_target "$kind" "$value"); [ -n "$old" ] || old=follow
+  src=''; [ "$kind" = site ] && type autosite_registry_has >/dev/null 2>&1 && autosite_registry_has "$value" && src=auto
+  job_step 0 40 "写入策略规则"
+  lock_take || { job_fail "系统繁忙, 请重试" 0; return 1; }
+  if [ "$kind" = site ] && [ "$state" = follow ]; then ovr_delete site "$value"; autosite_forget "$value" dismiss
+  else ovr_set "$kind" "$value" "$state" ack "$target"; fi
+  ovr_sync
+  lock_drop
+  oplog "${OP_WHO:-dashboard}" "修改应用/网站策略" "$(kv kind "$kind" name "$value" from "$old" to "$state" target_from "$oldt" target_to "$target" src "$src")" ok
+  job_ok "完成"
+}
+op_apps_adopt_hot() { # [names]
+  local names=${1:-} F=''
+  job_step 0 40 "采用推荐设置"
+  if [ -n "$names" ]; then F=$(mktemp); printf '%s\n' "$names" > "$F"; fi
+  lock_take || { [ -z "$F" ] || rm -f "$F"; job_fail "系统繁忙, 请重试" 0; return 1; }
+  apps_adopt "$F"
+  lock_drop
+  [ -z "$F" ] || rm -f "$F"
+  oplog "${OP_WHO:-dashboard}" "采用推荐设置" "$(kv scope "${names:+selected}" count "$(printf '%s' "$names" | awk 'NF' | wc -l | tr -d ' ')")" ok
+  job_ok "完成"
+}
+op_apps_scan_hot() {
+  job_step 0 30 "识别已安装的应用"
+  lock_take || { job_fail "系统繁忙, 请重试" 0; return 1; }
+  apps_scan >/dev/null
+  apps_pending_clear
+  lock_drop
+  job_ok "完成"
+}
+op_exits_hot() { # from to [kind]  调用方已经 exits_move_check 过; 这里再查一次, 失败不改文件
+  local from=$1 to=$2 kind=${3:-}
+  exits_move_check "$from" "$to" "$kind" || { job_fail "$EXITS_ERR" 0; return 1; }
+  job_step 0 40 "移动固定出口"
+  lock_take || { job_fail "系统繁忙, 请重试" 0; return 1; }
+  exits_move_run "$from" "$to" "$kind"
+  lock_drop
+  job_ok "完成" "{\"moved\":{\"apps\":${EXITS_M_APPS:-0},\"sites\":${EXITS_M_SITES:-0},\"services\":${EXITS_M_SVC:-0}},\"services_known\":$([ "${EXITS_SVC_KNOWN:-0}" = 1 ] && echo true || echo false),\"services_failed\":${EXITS_M_SVCFAIL:-0}}"
+}
+op_autosites_hot() {
+  local n
+  job_step 0 40 "自动识别: 全部撤销"
+  n=$(autosite_remove_all)
+  oplog "${OP_WHO:-dashboard}" "自动识别: 全部撤销" "$(kv count "${n:-0}")" ok
+  job_ok "完成" "{\"removed\":${n:-0}}"
+}
+
 job_dispatch() {
   JOB_NAME=$1; JOB_ID=$2; shift 2
   JOB_BODY="$H/jobs/$JOB_ID.body"
@@ -688,6 +743,11 @@ job_dispatch() {
   case $JOB_NAME in
     apply)          op_apply ;;
     override)       op_txn "修改应用/网站策略" txn_override "$@" ;;
+    override-hot)   op_override_hot "$@" ;;
+    apps-adopt-hot) op_apps_adopt_hot "$@" ;;
+    apps-scan-hot)  op_apps_scan_hot ;;
+    exits-hot)      op_exits_hot "$@" ;;
+    autosites-hot)  op_autosites_hot ;;
     apps-adopt)     op_txn "采用推荐设置" txn_apps_adopt "$@" ;;
     apps-scan)      op_txn "识别已安装的应用" txn_apps_scan ;;
     autosites-clear) op_txn "自动识别: 全部撤销" txn_autosites_clear ;;

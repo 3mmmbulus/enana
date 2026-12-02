@@ -41,12 +41,19 @@ TUN 包含 IPv4/IPv6, 排除 localhost/127.0.0.0/8/::1、局域网/私网/链路
 - 当前用户的 `Enana Dashboard <SID>` 计划任务以 Limited 权限运行 `worker.js`, 只监听 127.0.0.1。HTTP 请求通过管道交给现有 `lib/api.sh`, 保留 Host/Origin/X-Enana/登录校验, 增加头/体大小、并发和超时边界。
 - 计划任务通过 `runtime/worker-launcher.exe` 启动后台: 从随包的 `windows/worker-launcher.cs` 用 Windows PowerShell 5.1/.NET Framework 编译为 Windows GUI 程序, 并用 `CreateNoWindow` 启动 Node。启动器等待 Node 结束并传递退出码, 不使用可被用户关掉的终端窗口承载后台; 退出终端控制台不会停止后台服务。启动器自身失败记入仅含事件和数字的 `launcher.log`。
 - 普通 worker 管理自己的 System Proxy 核心、tick/维护任务, 不作为 SYSTEM 执行用户脚本。停止或升级只关闭当前安装拥有的进程。
+- 每条 `/api/` 请求在 `api.log` 里先写一行 `日期 时间 方法 路径` (没有查询串)。Git Bash 的 fork 失败 (`WFSO timed out`、`couldn't create signal pipe`、`child_copy` / Win32 error 299) 往往紧跟在这一行后面。
 - Mac/Windows 共用逐行终端菜单, 输入完整选项并按 Enter 后执行。红色的卸载选项会删除全部本机安装数据, 包括账号缓存、节点、订阅、设置、证书、日志、备份与私有运行时; 清除本用户的后台任务与 TUN 快照, 还原 enana 管理的系统代理/PATH。其它用户的快照、程序和外部改动保留; 不提供保留数据的卸载分支。
 - 代理核心启动失败时保留后台, 可继续查看诊断并重试启动。计划任务启动阶段的错误写入 `worker.log`, 避免只在不可见的控制台报错。若后台自身无法启动, 可直接执行 `windows/diagnostics.ps1`, 不依赖后台、Git 或 Node。
 - Enhanced 的 `Enana Enhanced <SID>` SYSTEM 任务仅运行 `%ProgramData%\enana\<SID>` 中管理员拥有、用户只读的核心/脚本/配置/规则快照。ZIP 复制到受保护目录后重新验证固定哈希并解压, 不直接提升用户可写的 sing-box.exe。快照只允许本机监听和受保护的文件路径。
 - 更新 TUN 规则/节点或切回轻量模式需要 UAC, 失败恢复原快照和任务。没有密码落盘、sudoers 或永久任意命令提权接口。
 
 固定核心版本改变时必须同时审核 `runtime-pins.json` 与 `tun.ps1` 的授权哈希。Windows 不接受任意核心版本提升为 SYSTEM; 先升级 enana 到审核过该核心的版本。
+
+## 辅助服务响应超时 (Windows 预览)
+
+控制台提示「辅助服务响应超时」, 同时代理核心仍在运行、辅助服务端口仍在监听, 多半是私有 Git Bash 在 fork 时失败, 不是核心挂了。改应用策略 (直连 → 自动线路)、添加服务器时, 请求会重写规则集; 旧版本把这件事堵在一次 HTTP 请求里, 浏览器大约 15 秒就放弃, 策略写不进去, 操作记录里也没有成功的「修改应用/网站策略」。卡住的进程经常是 `runtime\git\usr\bin\bash.exe`, 而 worker 直接拉起的是 `runtime\git\bin\bash.exe`。
+
+现在这些写入会马上返回后台任务, 控制台再轮询; 规则集仍由核心热加载, 不因此重启。同时减少了「每个已安装应用一次 awk」。若仍然超时, 在终端运行 `enana restart`。这会关掉辅助服务再启动 (计划任务), 并清掉卡住的 Git Bash。仪表盘里的「重启服务」只重启代理核心, 清不掉这个状态。`enana doctor` 可以看到 API 端口是否仍在监听, 以及 `api.log` 里最近的请求路径。
 
 ## 自动测试与实机验收
 

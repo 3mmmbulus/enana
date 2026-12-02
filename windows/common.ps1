@@ -148,6 +148,58 @@ function Stop-EnanaRuntime([string]$HomeDir) {
     }
     throw 'Private enana runtime processes did not stop; files were retained.'
 }
+function Test-EnanaUserCli([string]$Command) {
+    # Interactive `enana restart|console|doctor|...` must survive a helper reap.
+    # api.sh and `_job` are the helper, even when the path also contains "enana".
+    if ($Command -match '(?i)api\.sh' -or $Command -match '(?:^|[\s"''\\])_job(?:\s|$)') { return $false }
+    if ($Command -match '(?:^|[\s"''\\])enana(?:[\s"'']+)(?:tick|maintain)(?:[\s"'']|$)') { return $false }
+    return $Command -match '(?:^|[\s"''\\])enana(?:[\s"'']|$)'
+}
+function Stop-EnanaHelperBash([string]$HomeDir) {
+    # Backstop for worker shutdown: Git Bash fork failures leave usr\bin\bash.exe
+    # running after bin\bash.exe (the process Node spawned) has already exited.
+    # Only this install's private Git runtime, and never the caller's console.
+    Assert-NoReparse $HomeDir
+    $root = [IO.Path]::GetFullPath($HomeDir).TrimEnd('\')
+    $prefix = $root + '\runtime\git\'
+    $sid = Get-EnanaSid
+    $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue)
+    $alive = @{}
+    foreach ($proc in $procs) { $alive[[int]$proc.ProcessId] = $true }
+    $selected = @{}
+    foreach ($proc in $procs) {
+        $exe = [string]$proc.ExecutablePath
+        if (!$exe -or !$exe.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        $owner = (Invoke-CimMethod -InputObject $proc -MethodName GetOwnerSid -ErrorAction SilentlyContinue).Sid
+        if ($owner -ne $sid) { continue }
+        $cmd = [string]$proc.CommandLine
+        $tracked = ($cmd -match '(?i)api\.sh') -or ($cmd -match '(?:^|[\s"''\\])_job(?:\s|$)')
+        $parentAlive = $alive.ContainsKey([int]$proc.ParentProcessId)
+        $orphanBash = !$parentAlive -and $exe.EndsWith('\bash.exe', [StringComparison]::OrdinalIgnoreCase) -and !(Test-EnanaUserCli $cmd)
+        if ($tracked -or $orphanBash) { $selected[[int]$proc.ProcessId] = $true }
+    }
+    $grew = $true
+    while ($grew) {
+        $grew = $false
+        foreach ($proc in $procs) {
+            $procId = [int]$proc.ProcessId
+            if ($selected.ContainsKey($procId)) { continue }
+            if (!$selected.ContainsKey([int]$proc.ParentProcessId)) { continue }
+            $exe = [string]$proc.ExecutablePath
+            if (!$exe -or !$exe.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
+            $selected[$procId] = $true
+            $grew = $true
+        }
+    }
+    foreach ($procId in @($selected.Keys)) {
+        $fresh = Get-CimInstance Win32_Process -Filter "ProcessId=$procId" -ErrorAction SilentlyContinue
+        if (!$fresh) { continue }
+        $exe = [string]$fresh.ExecutablePath
+        if (!$exe -or !$exe.StartsWith($prefix, [StringComparison]::OrdinalIgnoreCase)) { continue }
+        if ((Test-EnanaUserCli ([string]$fresh.CommandLine)) -and -not (([string]$fresh.CommandLine) -match '(?i)api\.sh|_job')) { continue }
+        try { & "$env:SystemRoot\System32\taskkill.exe" /PID $procId /F 2>$null | Out-Null } catch {}
+    }
+}
 # ---- Snapshot configuration checks, run by the elevated tun.ps1 before
 # sing-box runs the snapshot as SYSTEM. sing-box decodes JSON like Go
 # encoding/json: a key with no exact field match still matches a field

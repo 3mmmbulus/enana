@@ -27,8 +27,15 @@ enhanced_paths() { TUN_UID=S-1-5-21-1-2-3-1001; }
 cygpath() { [ "$1" = -m ] && printf 'C:/Users/Test User/enana'; }
 printf 'app|Google Chrome|auto|ack\napp|Claude|pin|ack\napp|Gemini|pin|ack\napp|ChatGPT|pin|ack\nsite|claude.ai|pin|ack\n' > "$H/overrides.tsv"
 printf 'Google Chrome\tC:/Program Files/Google/Chrome/Application/chrome.exe\nClaude\tC:/Users/Test User/AppData/Local/AnthropicClaude/app-1.2.3/Claude.exe\nGemini\tC:/Program Files/Gemini/Gemini.exe\nChatGPT\tC:/Program Files/WindowsApps/OpenAI.ChatGPT_1.0/ChatGPT.exe\n' > "$H/.apps.now"
+i=1
+while [ "$i" -le 40 ]; do printf 'Extra %s\tC:/Apps/Extra%s/Extra%s.exe\n' "$i" "$i" "$i"; i=$((i + 1)); done >> "$H/.apps.now"
+AWK_N=0
+awk() { AWK_N=$((AWK_N + 1)); command awk "$@"; }
 printf '%s\n' '{"role":"pin","outbound":{"type":"socks","tag":"Tokyo","server":"127.0.0.1","server_port":1}}' > "$H/servers.jsonl"
 ovr_sync || { echo 'Shared override generation failed' >&2; exit 1; }
+# 4 installed apps + 40 extras must not fork awk once per app (that was the Windows timeout).
+[ "$AWK_N" -lt 15 ] || { echo "ovr_sync forked awk $AWK_N times" >&2; exit 1; }
+echo "ovr_sync awk processes: $AWK_N"
 NETWORK_MODE=system; gen_config --no-rulesets || exit 1
 cp "$H/config.json.new" "$work/system.json"
 NETWORK_MODE=tun; gen_config --no-rulesets || exit 1
@@ -42,6 +49,10 @@ const rules=j.route.rules,idx=rs=>rules.findIndex(r=>(r.rule_set||[]).includes(r
 const app=JSON.parse(fs.readFileSync(home+'/rules/ovr-apppin/ovr-apppin.json')).rules.flatMap(r=>r.process_path_regex||[]);
 for(const exe of ['C:/Program Files/Gemini/helper.exe','C:/Program Files/WindowsApps/OpenAI.ChatGPT_1.0/ChatGPT.exe','C:/Users/Test User/AppData/Local/AnthropicClaude/app-2.0/helper.exe'])assert(app.some(rx=>new RegExp(rx.slice(4),'i').test(exe)));
 assert(!app.some(rx=>new RegExp(rx.slice(4),'i').test('C:/Program Files/Unrelated/Other.exe')));
+const browserAuto=JSON.parse(fs.readFileSync(home+'/rules/ovr-browserauto/ovr-browserauto.json')).rules.flatMap(r=>r.process_path_regex||[]);
+assert(browserAuto.some(rx=>/Chrome/i.test(rx)),'Chrome auto policy stays on the browser rule set');
+const appAuto=JSON.parse(fs.readFileSync(home+'/rules/ovr-appauto/ovr-appauto.json')).rules.flatMap(r=>r.process_path_regex||[]);
+assert(!appAuto.some(rx=>/Chrome/i.test(rx)));
 console.log('Windows shared routing, PIN helpers, browser precedence, dual-stack exclusions and native paths passed.');
 JS
 # The Windows release channel must not consult a macOS VERSION or advertise an

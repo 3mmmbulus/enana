@@ -336,7 +336,10 @@
     var ok = await ui.confirmDialog({ title: t('apps.adopt.title'), message: t('apps.adopt.msg', { n: rec.length }), detail: TP.tunDetail(lines), confirmText: t('apps.adopt.go') });
     if (!ok) return;
     var adopted = await TP.helper('POST', '/api/apps/adopt', { form: { names: rec.map(function (a) { return a.name; }).join('\n') } });
-    if (adopted.job) await TP.jobs.runInDock(t('apps.adopt'), function () { return Promise.resolve(adopted); });          // 只处理这几个: 进页面时新标记已经确认掉了
+    if (adopted.job) {
+      var adoptedJob = await TP.jobs.runInDock(t('apps.adopt'), function () { return Promise.resolve(adopted); });
+      if (!adoptedJob.ok) return;
+    }
     rec.forEach(function (a) { delete VN[a.name]; });
     ui.toast(t('apps.adopt.done'), 'ok'); await TP.loadApps(false);
   }

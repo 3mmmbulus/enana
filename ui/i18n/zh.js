@@ -259,6 +259,7 @@
     "error.unknown": "未知错误",
     "error.helperUnreachable": "连不上本机辅助服务 (它可能没有运行)",
     "error.helperTimeout": "辅助服务响应超时",
+    "error.helperTimeoutWin": "辅助服务响应超时。若刚改了应用策略或添加了服务器, 策略可能没有写入。请在终端运行 enana restart 完整重启辅助服务 (仪表盘里的「重启服务」只重启代理核心, 清不掉卡住的 Git Bash)。",
     "error.readFailed": "读取响应失败",
     "error.sessionExpired": "和本机 enana 服务的连接失效了, 正在重新连接",
     "error.helperStatus": "辅助服务返回错误 (HTTP {status})",

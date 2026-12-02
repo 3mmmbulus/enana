@@ -159,6 +159,8 @@ switch ($Action) {
         Write-Utf8 $file $spec; 'changed'
     }
     'worker-start' { Start-ScheduledTask -TaskName $taskName }
+    'worker-stop' { Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue }
+    'reap-bash' { Stop-EnanaHelperBash $HomeDir }
     'cleanup-core' {
         foreach($proc in Get-CimInstance Win32_Process -Filter "Name='sing-box.exe'" -ErrorAction SilentlyContinue){
             if($proc.ExecutablePath -eq "$HomeDir\sing-box.exe" -and $proc.CommandLine.Contains("$HomeDir\config.json")){

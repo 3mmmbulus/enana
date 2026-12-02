@@ -415,7 +415,14 @@ cmd_status() {
   info "服务器 $(srv_count) 台 · 后台地址 $UI_URL"
 }
 cmd_start() { os_service_start && wait_port "$PORT" 15 && enhanced_ready && { proxy_sync_mode; ok "已启动"; } || warn "启动失败: enana doctor"; }
-cmd_restart() { info "正在重启服务…"; if os_service_restart && wait_port "$PORT" 15 && enhanced_ready; then proxy_sync_mode; ok "已重启"; oplog terminal "重启服务" "" ok; else warn "没有在 15 秒内启动: 运行 enana doctor"; fi; }
+cmd_restart() {
+  info "正在重启服务…"
+  # Windows: 先关掉辅助服务再拉起。os_service_restart 只让 worker 重启代理核心, 卡住的 Git Bash (api.sh) 还在, 仪表盘会一直「辅助服务响应超时」。
+  if [ "${ENANA_PLATFORM:-darwin}" = windows ]; then
+    os_helper_restart || { warn "辅助服务没有重新启动: 运行 enana doctor"; return 1; }
+  fi
+  if os_service_restart && wait_port "$PORT" 15 && enhanced_ready; then proxy_sync_mode; ok "已重启"; oplog terminal "重启服务" "" ok; else warn "没有在 15 秒内启动: 运行 enana doctor"; fi
+}
 cmd_network_mode() { network_mode_set "$ARG1"; }
 cmd_on() { # 开启代理 (不需要账号: 用你自己的服务器; 登录了 enana 账号的话, 官方线路也在自动线路里)
   official_stale_resolve || { warn "官方线路还没有从增强模式的核心里移除 (需要管理员授权), 代理没有开启"; return 1; }
@@ -596,6 +603,11 @@ $(_t "  enana uninstall      完整卸载 (删除全部本机数据)")
 $(_t "选项: --yes 全部采用推荐值 · --force 强制重装环境 · --quiet 静默 · --lang zh|en 指定语言")
 $(_t "  注意: --yes / --upgrade 不会覆盖别人设置的系统代理 (跳过这一步, 需要时运行 enana on); 交互安装时回车 = 取消 (外部代理的提醒与系统代理的询问默认都是 n)")
 EOF
+  if [ "${ENANA_PLATFORM:-darwin}" = windows ]; then
+    echo
+    _t "Windows: enana restart 会关掉辅助服务再启动, 卡住的 Git Bash 也会被清掉。仪表盘里的「重启服务」只重启代理核心, 清不掉「辅助服务响应超时」。"
+    echo
+  fi
 }
 
 # ============================== 入口 ==============================
